@@ -1,8 +1,11 @@
 """The Answer the chat UI draws; every field is optional so each day fills in a few more."""
 
+import json
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
+
+OUTPUT_LIMIT = 4000
 
 
 class Step(BaseModel):
@@ -14,6 +17,15 @@ class Step(BaseModel):
     ok: bool = True
     full_input: dict = Field(default_factory=dict)
     full_output: str = ""
+    by: Literal["claude", "app"] = "claude"
+    _tool_use_id: str = PrivateAttr("")
+
+    def done(self, result: str, output: object = None, ok: bool = True) -> None:
+        """Finish the step with a short result and, when given, the full output it produced."""
+        self.result, self.ok = result, ok
+        if output is not None:
+            text = output if isinstance(output, str) else json.dumps(output, indent=1, default=str)
+            self.full_output = text if len(text) <= OUTPUT_LIMIT else text[:OUTPUT_LIMIT] + "\n…"
 
 
 class Usage(BaseModel):

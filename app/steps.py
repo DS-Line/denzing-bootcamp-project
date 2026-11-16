@@ -1,0 +1,80 @@
+"""Turn work into steps the chat shows: Claude's tool calls from the SDK, and the app's own work."""
+
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from claude_agent_sdk import AssistantMessage, ToolResultBlock, ToolUseBlock, UserMessage
+
+from app.contract import Answer, Step
+
+# Tool calls the SDK makes for its own plumbing, such as returning output_format, aren't work to show.
+HIDDEN_TOOLS = {"StructuredOutput"}
+
+
+def record_steps(turn: Answer, message: object) -> None:
+    """Add a step for each tool Claude calls in this message, and finish it when the tool's result arrives."""
+    if getattr(message, "parent_tool_use_id", None):
+        return
+    if isinstance(message, AssistantMessage):
+        for block in message.content:
+            if isinstance(block, ToolUseBlock) and block.name not in HIDDEN_TOOLS:
+                turn.steps.append(_start(block))
+    elif isinstance(message, UserMessage) and isinstance(message.content, list):
+        for block in message.content:
+            if isinstance(block, ToolResultBlock):
+                step = next((s for s in turn.steps if s._tool_use_id == block.tool_use_id), None)
+                if step:
+                    _finish(step, block)
+
+
+@contextmanager
+def app_step(turn: Answer, tool: str, label: str = "", full_input: dict | None = None) -> Iterator[Step]:
+    """Show the app's own work as a step; an exception marks it failed with the error, then carries on up."""
+    step = Step(tool=tool, input=_one_line(label), full_input=full_input or {}, by="app")
+    turn.steps.append(step)
+    try:
+        yield step
+    except Exception as error:
+        step.done(_first_line(str(error)), str(error).strip(), ok=False)
+        raise
+
+
+def _start(block: ToolUseBlock) -> Step:
+    name, args = re.sub(r"^mcp__\w+?__", "", block.name), block.input
+    if name in ("Agent", "Task"):
+        name, label = "delegate", args.get("subagent_type", "agent")
+    elif "file_path" in args:
+        label = Path(args["file_path"]).name
+    else:
+        label = args.get("command") or args.get("pattern") or args.get("sql") or str(next(iter(args.values()), ""))
+    step = Step(tool=name, input=_one_line(label), full_input=args)
+    step._tool_use_id = block.id
+    return step
+
+
+def _finish(step: Step, block: ToolResultBlock) -> None:
+    content = block.content
+    text = content if isinstance(content, str) else "\n".join(c.get("text", "") for c in content or [])
+    lines = [line for line in text.splitlines() if line.strip()]
+    if block.is_error:
+        result = _first_line(text)
+    elif step.tool == "Read":
+        result = f"{len(lines)} lines"
+    elif step.tool in ("Write", "Edit"):
+        result = "saved"
+    elif step.tool == "Bash":
+        result = lines[-1].strip("= ")[:100] if lines else "no output"
+    else:
+        result = lines[0][:100] if lines else "nothing found"
+    step.done(result, text, ok=not block.is_error)
+
+
+def _one_line(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text)).strip()[:90]
+
+
+def _first_line(text: str) -> str:
+    lines = [line for line in str(text).splitlines() if line.strip()]
+    return lines[0].strip()[:100] if lines else "failed"
