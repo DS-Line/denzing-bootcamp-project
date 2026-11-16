@@ -4,6 +4,7 @@ import datetime as dt
 import io
 import os
 import random
+import sys
 
 import psycopg
 
@@ -240,5 +241,14 @@ def main() -> None:
     print(f"Seeded {fact_count:,} sales lines, {len(items)} item versions, {len(customers)} customer versions.")
 
 
+def already_seeded() -> bool:
+    with psycopg.connect(ADMIN_URL) as conn:
+        found = conn.execute("SELECT to_regclass('gold.fact_sales') IS NOT NULL").fetchone()[0]
+        return found and conn.execute("SELECT EXISTS (SELECT 1 FROM gold.fact_sales)").fetchone()[0]
+
+
 if __name__ == "__main__":
-    main()
+    if "--if-empty" in sys.argv and already_seeded():
+        print("The warehouse is already seeded.")
+    else:
+        main()
