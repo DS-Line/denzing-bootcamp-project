@@ -1,4 +1,4 @@
-"""Answer one question from the chat with SQL written from the warehouse docs, checked but not run."""
+"""Answer one question from the chat: Claude writes the SQL, our code runs it, and Claude answers from the rows."""
 
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -7,6 +7,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 from dotenv import find_dotenv, load_dotenv
 from pydantic import ValidationError
 
+from agent import pipeline
 from agent.prompts import SYSTEM_PROMPT
 from agent.reply import SqlReply, check_reply
 from app.contract import Answer, Usage
@@ -22,7 +23,7 @@ TOOLS = ["Read", "Grep", "Glob"]
 sessions: dict[str, tuple[str, float]] = {}
 
 
-def options_for(chat_id: str) -> ClaudeAgentOptions:
+def options_for(chat_id: str, json_reply: bool) -> ClaudeAgentOptions:
     # Nothing is pre-approved: in dontAsk mode the read tools work inside docs/ and are refused anywhere else.
     return ClaudeAgentOptions(
         model="claude-opus-5-5",
@@ -30,7 +31,7 @@ def options_for(chat_id: str) -> ClaudeAgentOptions:
         cwd=str(DOCS),
         tools=TOOLS,
         permission_mode="dontAsk",
-        output_format={"type": "json_schema", "schema": SqlReply.model_json_schema()},
+        output_format={"type": "json_schema", "schema": SqlReply.model_json_schema()} if json_reply else None,
         setting_sources=[],
         resume=sessions[chat_id][0] if chat_id in sessions else None,
         max_budget_usd=0.50,
@@ -59,40 +60,63 @@ def read_reply(result: ResultMessage | None) -> tuple[SqlReply | None, str | Non
     return reply, check_reply(reply)
 
 
+async def ask_claude(turn: Answer, chat_id: str, prompt: str, json_reply: bool) -> AsyncIterator[Answer | ResultMessage]:
+    """Send one message in the chat's session, yielding the turn as steps arrive and the ResultMessage last."""
+    async for message in query(prompt=prompt, options=options_for(chat_id, json_reply)):
+        if isinstance(message, ResultMessage):
+            spent = message.total_cost_usd or 0.0
+            before = sessions[chat_id][1] if chat_id in sessions else 0.0
+            sessions[chat_id] = (message.session_id, spent)
+            turn.usage = add_usage(turn.usage, message, spent - before)
+            yield message
+        else:
+            record_steps(turn, message)
+            yield turn
+
+
 async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer]:
     """Yield the answer as it grows; the UI redraws on every yield."""
     turn = Answer()
-    prompt, reply, problem = question, None, None
+    prompt, failed_checks, runs = question, 0, 0
     try:
-        for attempt in (1, 2):
+        while True:
             result = None
-            async for message in query(prompt=prompt, options=options_for(chat_id)):
-                if isinstance(message, ResultMessage):
-                    result = message
-                    spent = message.total_cost_usd or 0.0
-                    before = sessions[chat_id][1] if chat_id in sessions else 0.0
-                    sessions[chat_id] = (message.session_id, spent)
-                    turn.usage = add_usage(turn.usage, message, spent - before)
+            async for update in ask_claude(turn, chat_id, prompt, json_reply=True):
+                if isinstance(update, ResultMessage):
+                    result = update
                 else:
-                    record_steps(turn, message)
-                    yield turn
+                    yield update
             shown = result.structured_output if result and isinstance(result.structured_output, dict) else None
-            with app_step(turn, "check reply", f"attempt {attempt}", shown) as step:
+            with app_step(turn, "check reply", f"attempt {failed_checks + 1}", shown) as step:
                 reply, problem = read_reply(result)
                 step.done(problem or "passed", ok=not problem)
-            if not problem:
+            if problem:
+                failed_checks += 1
+                if failed_checks == 2:
+                    turn.text = f"I couldn't write a query that passes the checks: {problem}."
+                    break
+                prompt = f"Your reply failed a check: {problem}. Fix it and reply again in the same format."
+                yield turn
+                continue
+            if reply.cannot_answer:
+                turn.text = reply.cannot_answer
                 break
-            prompt = f"Your reply failed a check: {problem}. Fix it and reply again in the same format."
+            turn.sql = reply.sql
+            rows, prompt = pipeline.run_sql(turn, reply.sql)
+            runs += 1
             yield turn
+            if rows is None:
+                if runs > pipeline.MAX_RETRIES:
+                    turn.text = f"The query still failed after {pipeline.MAX_RETRIES} retries, so there's no answer."
+                    break
+                continue
+            turn.rows = rows
+            async for update in ask_claude(turn, chat_id, prompt, json_reply=False):
+                if isinstance(update, ResultMessage):
+                    turn.text = (update.result or "").strip()
+                else:
+                    yield update
+            break
     except Exception as error:
         turn.text = f"Something went wrong: {str(error).splitlines()[0]}"
-        yield turn
-        return
-    if problem:
-        turn.text = f"I couldn't write a query that passes the checks: {problem}."
-    elif reply.cannot_answer:
-        turn.text = reply.cannot_answer
-    else:
-        turn.text = f"{reply.explanation}\n\n_The query is checked but not run yet; open Show SQL to see it._"
-        turn.sql = reply.sql
     yield turn
