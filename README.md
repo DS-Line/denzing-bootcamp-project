@@ -19,6 +19,8 @@ make check DAY=1         # the day's check
 - `agent/answer.py` is where you start. It yields one `Answer` and does nothing else yet.
 - `docs/` describes the warehouse for the agent: tables, metric definitions and query rules.
 - `db/seed.py` builds a seeded copy of the Gold layer, for days 1–2 and as a fallback later.
+- `db/add_customers.py` adds loyalty customers to your own Gold layer for day 6
+  (`WAREHOUSE_ADMIN_URL=… make customers`).
 - `playground/` is a small file with bugs, for day 1.
 - `examples/toy_loop.py` is the agent loop with a pretend model (`make toy`).
 
