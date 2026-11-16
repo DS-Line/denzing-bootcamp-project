@@ -66,6 +66,10 @@ def _finish(step: Step, block: ToolResultBlock) -> None:
         result = "saved"
     elif step.tool == "Bash":
         result = lines[-1].strip("= ")[:100] if lines else "no output"
+    elif step.tool == "delegate":
+        # The SDK wraps a subagent's reply in a framing note; the reply itself starts after it.
+        reply = [line for line in text.split("The report follows:", 1)[-1].splitlines() if line.strip()]
+        result = reply[0].strip()[:100] if reply else "no reply"
     else:
         result = lines[0][:100] if lines else "nothing found"
     step.done(result, text, ok=not block.is_error)
