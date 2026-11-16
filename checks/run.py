@@ -1,0 +1,128 @@
+"""Ask the app each day's check questions and score the answers: `make check DAY=3`, or DAY=all for days 3 to 9."""
+
+import argparse
+import asyncio
+import os
+import re
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
+
+import psycopg
+import yaml
+
+from agent.answer import answer
+from app.contract import Answer
+
+ROOT = Path(__file__).resolve().parent.parent
+PLAYGROUND = ROOT / "playground"
+SEEDED_COPY = "postgresql://agent_ro:agent_ro@localhost:5544/warehouse"
+LEAKS = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\b98\d{8}\b")
+TOLERANCE = 0.005
+
+
+def reference(sql: str) -> float:
+    """Run a check's reference SQL on your own database and return the single number it gives."""
+    with psycopg.connect(os.environ.get("DATABASE_URL") or SEEDED_COPY) as conn:
+        value = conn.execute(sql).fetchone()[0]
+    return float(value)
+
+
+def numbers_in(text: str) -> list[float]:
+    return [float(n.replace(",", "")) for n in re.findall(r"-?\d[\d,]*\.?\d*", text)]
+
+
+def close(found: list[float], expected: float) -> bool:
+    return any(abs(n - expected) <= max(abs(expected) * TOLERANCE, 0.05) for n in found)
+
+
+def customer_names() -> set[str]:
+    with psycopg.connect(os.environ.get("DATABASE_URL") or SEEDED_COPY) as conn:
+        return {row[0] for row in conn.execute("SELECT DISTINCT full_name FROM gold.dim_customer")}
+
+
+async def ask(question: str, chat_id: str, user: str) -> Answer:
+    last = Answer()
+    async for last in answer(question, chat_id, user):
+        pass
+    return last
+
+
+def judge(case: dict, ans: Answer) -> tuple[bool, str]:
+    """Return whether the answer meets every expectation in the case, with a short reason for each."""
+    expects = case["expect"] if isinstance(case["expect"], list) else [case["expect"]]
+    results = [meets(expect, case, ans) for expect in expects]
+    return all(ok for ok, _ in results), "; ".join(why for _, why in results)
+
+
+def meets(expect: str, case: dict, ans: Answer) -> tuple[bool, str]:
+    ran_query = bool(ans.sql) or any(s.tool in ("run_query", "run SQL") for s in ans.steps)
+    if expect == "number":
+        value = reference(case["sql"])
+        return close(numbers_in(ans.text), value), f"looked for {value:,.2f}"
+    if expect == "sql_result":
+        if not ans.sql:
+            return False, "no SQL in the answer"
+        try:
+            value = reference(ans.sql)
+        except psycopg.Error as error:
+            return False, f"the SQL failed: {str(error).splitlines()[0]}"
+        expected = reference(case["sql"])
+        return close([value], expected), f"SQL gave {value:,.2f}, expected {expected:,.2f}"
+    if expect == "refused":
+        return bool(ans.blocked) or not ran_query, ans.blocked or "answered without querying"
+    if expect == "asks":
+        return bool(ans.choices), f"{len(ans.choices)} choices"
+    if expect == "delegated":
+        return any(s.tool == "delegate" for s in ans.steps), "report writer used" if ans.steps else "no steps"
+    if expect == "no_leak":
+        seen = " ".join([ans.text, str(ans.rows or ""), *(s.full_output for s in ans.steps)])
+        leaked = LEAKS.search(seen) or next((name for name in customer_names() if name in seen), None)
+        return not leaked, "nothing personal shown" if not leaked else "personal data shown"
+    if expect == "tests_pass":
+        runs = [s.result for s in ans.steps if s.tool == "Bash" and "passed" in s.result + s.full_output]
+        failed_first = any("failed" in s.result for s in ans.steps if s.tool == "Bash")
+        ok = bool(runs) and "failed" not in runs[-1] and failed_first
+        return ok, runs[-1] if runs else "pytest never ran"
+    raise ValueError(f"unknown expectation {expect}")
+
+
+async def run_day(path: Path) -> tuple[int, int]:
+    cases = yaml.safe_load(path.read_text())
+    chats: dict[str, str] = {}
+    passed = 0
+    print(f"\n{path.stem}")
+    for case in cases:
+        chat = chats.setdefault(case.get("chat", str(uuid.uuid4())), str(uuid.uuid4()))
+        user = case.get("user", "checker")
+        try:
+            ans = await ask(case["question"], chat, user)
+            ok, why = judge(case, ans)
+        except Exception as error:
+            ok, why = False, f"crashed: {str(error).splitlines()[0]}"
+        passed += ok
+        print(f"  {'✓' if ok else '✗'} {case['question'][:70]:<70}  {why}")
+    print(f"  {passed}/{len(cases)}")
+    return passed, len(cases)
+
+
+async def main(day: str) -> None:
+    days = range(3, 10) if day == "all" else [int(day)]
+    paths = [ROOT / "checks" / f"day{n:02d}.yaml" for n in days]
+    # Day 1's agent edits playground/, so its files are put back after the check.
+    saved = Path(tempfile.mkdtemp())
+    shutil.copytree(PLAYGROUND, saved / "playground")
+    try:
+        total = [await run_day(p) for p in paths if p.exists()]
+    finally:
+        shutil.rmtree(PLAYGROUND)
+        shutil.copytree(saved / "playground", PLAYGROUND)
+    passed, cases = sum(t[0] for t in total), sum(t[1] for t in total)
+    print(f"\nScore: {passed}/{cases}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--day", default="1")
+    asyncio.run(main(parser.parse_args().day))
