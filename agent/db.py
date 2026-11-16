@@ -10,10 +10,12 @@ SEEDED_COPY = "postgresql://postgres:bootcamp@localhost:5544/warehouse"
 MAX_ROWS = 100
 
 
-def run(sql: str) -> tuple[list[str], list[dict]]:
+def run(sql: str, params: tuple | None = None) -> tuple[list[str], list[dict]]:
     """Run one query and return its columns and at most MAX_ROWS rows."""
     with psycopg.connect(os.environ.get("DATABASE_URL") or SEEDED_COPY) as conn, conn.cursor() as cur:
-        cur.execute(sql)
+        cur.execute(sql, params)
+        if cur.description is None:
+            return [], []
         columns = [c.name for c in cur.description]
         rows = [dict(zip(columns, map(_plain, row))) for row in cur.fetchmany(MAX_ROWS)]
     return columns, rows
