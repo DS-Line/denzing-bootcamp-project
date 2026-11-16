@@ -1,6 +1,6 @@
 DAY ?= 1
 
-.PHONY: install up seed app check toy
+.PHONY: install up seed customers app check toy
 
 install:
 	uv sync
@@ -10,6 +10,9 @@ up:
 
 seed:
 	uv run python db/seed.py
+
+customers:
+	uv run python db/add_customers.py
 
 app:
 	PYTHONPATH=. uv run uvicorn app.server:app --port 8501 --reload --reload-dir agent --reload-dir app --timeout-graceful-shutdown 1
