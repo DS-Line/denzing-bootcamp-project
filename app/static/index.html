@@ -232,7 +232,15 @@ const SUGGESTIONS = [
 ];
 const $ = (id) => document.getElementById(id);
 const chat = $("chat"), input = $("input"), send = $("send");
-let chatId = crypto.randomUUID(), busy = false, turns = 0, current = null;
+let busy = false, turns = 0, current = null;
+
+/** Start a chat id that this tab remembers across reloads until New chat is pressed. */
+function freshChatId() {
+  const id = crypto.randomUUID();
+  try { sessionStorage.setItem("chat", id); } catch {}
+  return id;
+}
+let chatId = (() => { try { return sessionStorage.getItem("chat"); } catch { return null; } })() || freshChatId();
 
 /** Identify this browser as the chats' owner, without asking anyone to type a name. */
 const user = (() => {
@@ -522,7 +530,7 @@ const syncSend = () => { send.disabled = busy || !input.value.trim(); };
 input.addEventListener("input", () => { resize(); syncSend(); });
 $("new").addEventListener("click", () => {
   current?.abort(); current = null; busy = false;
-  chatId = crypto.randomUUID(); turns = 0; showEmpty(); syncSend(); input.focus();
+  chatId = freshChatId(); turns = 0; showEmpty(); syncSend(); input.focus();
 });
 let resizing;
 addEventListener("resize", () => {
