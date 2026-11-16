@@ -12,7 +12,7 @@ seed:
 	uv run python db/seed.py
 
 app:
-	PYTHONPATH=. uv run uvicorn app.server:app --port 8501 --reload --timeout-graceful-shutdown 1
+	PYTHONPATH=. uv run uvicorn app.server:app --port 8501 --reload --reload-dir agent --reload-dir app --timeout-graceful-shutdown 1
 
 check:
 	PYTHONPATH=. uv run python -m checks.run --day $(DAY)

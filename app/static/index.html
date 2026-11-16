@@ -470,7 +470,11 @@ async function ask(question) {
   }
 }
 
-$("form").addEventListener("submit", (e) => { e.preventDefault(); const q = input.value; input.value = ""; resize(); ask(q); });
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (busy || !input.value.trim()) return;
+  const q = input.value; input.value = ""; resize(); ask(q);
+});
 input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
 const resize = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 160) + "px"; };
 const syncSend = () => { send.disabled = busy || !input.value.trim(); };
