@@ -1,12 +1,15 @@
 DAY ?= 1
 
-.PHONY: install up seed customers app check toy
+.PHONY: install start up seed customers app ask check toy
 
 install:
 	uv sync
 
+start:
+	docker compose up --build
+
 up:
-	docker compose up -d --wait
+	docker compose up -d --wait warehouse
 
 seed:
 	uv run python db/seed.py
@@ -16,6 +19,9 @@ customers:
 
 app:
 	PYTHONPATH=. uv run uvicorn app.server:app --port 8501 --reload --reload-dir agent --reload-dir app --timeout-graceful-shutdown 1
+
+ask:
+	PYTHONPATH=. uv run python -m agent.run_agent "$(Q)"
 
 check:
 	PYTHONPATH=. uv run python -m checks.run --day $(DAY)

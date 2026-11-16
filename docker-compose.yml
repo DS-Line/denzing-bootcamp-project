@@ -6,13 +6,38 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: bootcamp
     ports:
-      - "5544:5432"
+      - "${WAREHOUSE_PORT:-5544}:5432"
     volumes:
       - warehouse-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "warehouse"]
       interval: 2s
       retries: 30
+
+  # Loads the seeded copy the first time only; later starts find it already there.
+  seed:
+    build: .
+    command: ["uv", "run", "--no-sync", "python", "db/seed.py", "--if-empty"]
+    environment:
+      WAREHOUSE_ADMIN_URL: postgresql://postgres:bootcamp@warehouse:5432/warehouse
+    depends_on:
+      warehouse:
+        condition: service_healthy
+
+  app:
+    build: .
+    ports:
+      - "${APP_PORT:-8501}:8501"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${APP_DATABASE_URL:-postgresql://agent_ro:agent_ro@warehouse:5432/warehouse}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
 
 volumes:
   warehouse-data:
