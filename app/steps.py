@@ -48,7 +48,7 @@ def _start(block: ToolUseBlock) -> Step:
     elif "file_path" in args:
         label = Path(args["file_path"]).name
     else:
-        label = args.get("command") or args.get("pattern") or args.get("sql") or str(next(iter(args.values()), ""))
+        label = args.get("command") or args.get("pattern") or args.get("sql") or ", ".join(map(str, args.values()))
     step = Step(tool=name, input=_one_line(label), full_input=args)
     step._tool_use_id = block.id
     return step
