@@ -103,6 +103,10 @@ main { max-width: 820px; margin: 0 auto; padding: 32px 20px 180px; }
 .trail .call { font-family: var(--mono); font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
 .trail .call b { color: var(--accent); font-weight: 500; }
 .trail .res { color: var(--ink-faint); }
+.trail .by {
+  font: 500 10.5px var(--mono); letter-spacing: 0.04em; color: var(--ink-soft); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; white-space: nowrap;
+}
 .stepbtn { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; min-width: 0; }
 .stepbtn::after { content: " ›"; color: var(--ink-faint); }
 .stepbtn[aria-expanded="true"]::after { content: " ⌄"; }
@@ -378,7 +382,8 @@ function draw(node, ans, live, elapsed) {
     const items = ans.steps.map((s, i) => {
       const mark = !s.result && live && !done ? ["wait", "…"] : s.ok ? ["ok", "✓"] : ["bad", "✗"];
       const call = `<b>${escapeHtml(s.tool)}</b>${s.input ? `(${escapeHtml(s.input)})` : ""}`;
-      const head = `<span class="call">${call}</span>${s.result ? ` <span class="res">→ ${escapeHtml(s.result)}</span>` : ""}`;
+      const head = `<span class="call">${call}</span>${s.result ? ` <span class="res">→ ${escapeHtml(s.result)}</span>` : ""}`
+        + (s.by === "app" ? ` <span class="by" title="Run by the app's own code, not by Claude">app</span>` : "");
       const hasDetail = Object.keys(s.full_input || {}).length || s.full_output;
       if (!hasDetail) return `<li><span class="mark ${mark[0]}">${mark[1]}</span><span>${head}</span></li>`;
       const open = node._openSteps?.has(i);
