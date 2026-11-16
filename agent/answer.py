@@ -1,11 +1,94 @@
-"""Answer one question from the chat; day 1 connects Claude here."""
+"""Answer one question from the chat with the Agent SDK, working on the code in playground/."""
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 
-from app.contract import Answer
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ResultMessage,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+    query,
+)
+from dotenv import find_dotenv, load_dotenv
+
+from agent.prompts import SYSTEM_PROMPT
+from app.contract import Answer, Step, Usage
+
+load_dotenv(find_dotenv(usecwd=True))
+
+PLAYGROUND = Path(__file__).resolve().parent.parent / "playground"
+TOOLS = ["Read", "Grep", "Glob", "Write", "Edit", "Bash"]
+
+# Chat id to SDK session id; it lives in memory, so restarting the server forgets every chat.
+sessions: dict[str, str] = {}
+
+
+def options_for(chat_id: str) -> ClaudeAgentOptions:
+    return ClaudeAgentOptions(
+        model="claude-opus-5-5",
+        system_prompt=SYSTEM_PROMPT,
+        cwd=str(PLAYGROUND),
+        tools=TOOLS,
+        allowed_tools=TOOLS,
+        permission_mode="dontAsk",
+        setting_sources=[],
+        resume=sessions.get(chat_id),
+        max_budget_usd=0.50,
+    )
+
+
+def step_for(block: ToolUseBlock) -> Step:
+    args = block.input
+    target = args.get("command") or args.get("file_path") or args.get("pattern") or ""
+    return Step(tool=block.name, input=Path(target).name if block.name != "Bash" else target)
+
+
+def result_for(step: Step, block: ToolResultBlock) -> None:
+    content = block.content
+    text = content if isinstance(content, str) else "\n".join(c.get("text", "") for c in content or [])
+    lines = [line for line in text.splitlines() if line.strip()]
+    step.ok = not block.is_error
+    if step.tool == "Read" and step.ok:
+        step.result = f"{len(lines)} lines"
+    elif step.tool in ("Write", "Edit") and step.ok:
+        step.result = "saved"
+    elif step.tool == "Bash":
+        step.result = lines[-1].strip("= ")[:100] if lines else "no output"
+    else:
+        step.result = lines[0][:100] if lines else "done"
+
+
+def usage_from(result: ResultMessage) -> Usage:
+    u = result.usage or {}
+    tokens_in = sum(u.get(k, 0) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+    return Usage(input_tokens=tokens_in, output_tokens=u.get("output_tokens", 0) or 0, cost_usd=result.total_cost_usd or 0.0)
 
 
 async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer]:
     """Yield the answer as it grows; the UI redraws on every yield."""
-    yield Answer(text="No model is connected yet, so I can't answer. On day 1 you'll replace this reply in "
-                      "`agent/answer.py` with a call to Claude.")
+    turn = Answer()
+    pending: dict[str, Step] = {}
+    try:
+        async for message in query(prompt=question, options=options_for(chat_id)):
+            if isinstance(message, AssistantMessage):
+                for block in message.content:
+                    if isinstance(block, ToolUseBlock):
+                        pending[block.id] = step_for(block)
+                        turn.steps.append(pending[block.id])
+                yield turn
+            elif isinstance(message, UserMessage) and isinstance(message.content, list):
+                for block in message.content:
+                    if isinstance(block, ToolResultBlock) and block.tool_use_id in pending:
+                        result_for(pending.pop(block.tool_use_id), block)
+                yield turn
+            elif isinstance(message, ResultMessage):
+                sessions[chat_id] = message.session_id
+                turn.text = (message.result or "").strip() or f"Stopped before an answer: {message.subtype}."
+                turn.usage = usage_from(message)
+                yield turn
+    except Exception as error:
+        turn.text = f"Something went wrong: {str(error).splitlines()[0]}"
+        yield turn
