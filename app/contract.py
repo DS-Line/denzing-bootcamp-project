@@ -12,6 +12,8 @@ class Step(BaseModel):
     input: str = ""
     result: str = ""
     ok: bool = True
+    full_input: dict = Field(default_factory=dict)
+    full_output: str = ""
 
 
 class Usage(BaseModel):
