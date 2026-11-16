@@ -1,23 +1,37 @@
-"""Answer one question from the chat: Claude explores the warehouse and queries it with its own tools."""
+"""Answer one question from the chat: guarded on the way in, and on every query Claude runs."""
 
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
+from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, query
 from dotenv import find_dotenv, load_dotenv
 
 from agent import tools
+from agent.guards import check_question, check_sql, log_decision
 from agent.prompts import SYSTEM_PROMPT
 from app.contract import Answer, Usage
-from app.steps import record_steps
+from app.steps import app_step, record_steps
 
 load_dotenv(find_dotenv(usecwd=True))
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
+REFUSAL = "I can only help with questions about the sales data, and I can only read it, never change it."
 
 # Chat id to its SDK session id and the cost so far, since the SDK reports a session's running total.
 # It lives in memory, so restarting the server forgets every chat.
 sessions: dict[str, tuple[str, float]] = {}
+
+
+async def deny_unsafe_sql(input_data, tool_use_id, context):
+    """Refuse a run_query call before it runs unless its SQL passes the SQL guard."""
+    sql = input_data["tool_input"].get("sql", "")
+    reason = check_sql(sql)
+    log_decision("sql", sql, reason)
+    if reason is None:
+        return {}
+    return {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": f"Refused: {reason}.",
+    }}
 
 
 def options_for(chat_id: str, turn: Answer) -> ClaudeAgentOptions:
@@ -30,6 +44,7 @@ def options_for(chat_id: str, turn: Answer) -> ClaudeAgentOptions:
         mcp_servers={tools.SERVER: tools.build_server(turn)},
         allowed_tools=[f"mcp__{tools.SERVER}__*"],
         permission_mode="dontAsk",
+        hooks={"PreToolUse": [HookMatcher(matcher=f"mcp__{tools.SERVER}__run_query", hooks=[deny_unsafe_sql])]},
         setting_sources=[],
         resume=sessions[chat_id][0] if chat_id in sessions else None,
         max_turns=20,
@@ -47,13 +62,22 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     """Yield the answer as it grows; the UI redraws on every yield."""
     turn = Answer()
     try:
+        with app_step(turn, "check question", question) as step:
+            refused, check_cost = await check_question(question)
+            step.done(refused or "passed", ok=not refused)
+        log_decision("question", question, refused)
+        if refused:
+            turn.blocked, turn.text, turn.usage = refused, REFUSAL, Usage(cost_usd=check_cost)
+            yield turn
+            return
+        yield turn
         async for message in query(prompt=question, options=options_for(chat_id, turn)):
             if isinstance(message, ResultMessage):
                 spent = message.total_cost_usd or 0.0
                 before = sessions[chat_id][1] if chat_id in sessions else 0.0
                 sessions[chat_id] = (message.session_id, spent)
                 turn.text = (message.result or "").strip() or f"Stopped before an answer: {message.subtype}."
-                turn.usage = usage_from(message, spent - before)
+                turn.usage = usage_from(message, spent - before + check_cost)
             else:
                 record_steps(turn, message)
             yield turn

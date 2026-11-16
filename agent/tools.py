@@ -49,13 +49,13 @@ def build_server(turn: Answer):
     async def describe_table(args):
         table = (args.get("table") or "").strip()
         if not table:
-            _, rows = db.run(
+            _, rows, _ = db.run(
                 "SELECT table_schema || '.' || table_name AS name FROM information_schema.tables "
                 "WHERE table_schema IN ('gold', 'etl') ORDER BY 1"
             )
             return _reply(f"{len(rows)} tables", [row["name"] for row in rows])
         schema, _, name = table.rpartition(".")
-        _, rows = db.run(
+        _, rows, _ = db.run(
             "SELECT column_name, data_type FROM information_schema.columns "
             "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
             (schema or "gold", name),
@@ -76,14 +76,14 @@ def build_server(turn: Answer):
         if not TABLE.match(table) or not COLUMN.match(column):
             return _error("table and column must be plain names", "Use names exactly as describe_table lists them.")
         try:
-            _, rows = db.run(f"SELECT DISTINCT {column} AS value FROM {table} ORDER BY 1 LIMIT 20")
+            _, rows, _ = db.run(f"SELECT DISTINCT {column} AS value FROM {table} ORDER BY 1 LIMIT 20")
         except psycopg.Error as error:
             return _error(_first_line(error), "Check the table and column with describe_table.")
         return _reply(f"{len(rows)} values", [row["value"] for row in rows])
 
     @tool(
         "run_query",
-        "Run one read-only SELECT on the warehouse and get back at most 100 rows. Use it for every number in "
+        "Run one read-only SELECT on the warehouse and get back at most 50 rows. Use it for every number in "
         "your answer, and aggregate in SQL instead of fetching raw rows.",
         {"sql": Annotated[str, "One PostgreSQL SELECT, naming tables with their schema, such as gold.fact_sales"]},
         READ_ONLY,
@@ -91,12 +91,26 @@ def build_server(turn: Answer):
     async def run_query(args):
         sql = args["sql"]
         try:
-            _, rows = db.run(sql)
+            _, rows, capped = db.run(sql)
         except psycopg.Error as error:
             return _error(_first_line(error), "Fix the SQL; describe_table shows the real tables and columns.")
         # Claude often runs a small check query after the main one, so the chat keeps the last one on sales.
         if "fact_sales" in sql.lower():
             turn.sql, turn.rows = sql, rows
-        return _reply(f"{len(rows)} rows", rows)
+        summary = f"{len(rows)} rows" + (", cut off at the row cap; aggregate in SQL to see everything" if capped else "")
+        return _reply(summary, rows)
 
-    return create_sdk_mcp_server(SERVER, tools=[describe_table, sample_values, run_query])
+    @tool(
+        "ask_user",
+        "Ask the manager a short clarifying question with 2 or 3 choices, when the question could mean "
+        "different things. Then end your turn and wait for their choice.",
+        {
+            "question": Annotated[str, "The clarifying question"],
+            "choices": Annotated[list[str], "2 or 3 short choices the manager can click"],
+        },
+    )
+    async def ask_user(args):
+        turn.choices = [str(choice) for choice in args["choices"]][:3]
+        return {"content": [{"type": "text", "text": "The choices are shown. End your turn with the question as your reply."}]}
+
+    return create_sdk_mcp_server(SERVER, tools=[describe_table, sample_values, run_query, ask_user])

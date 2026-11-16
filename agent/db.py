@@ -1,24 +1,28 @@
-"""Run one query on the warehouse."""
+"""Run one query on the warehouse through a read-only role, with a row cap and a time limit."""
 
 import os
 from decimal import Decimal
 
 import psycopg
 
-SEEDED_COPY = "postgresql://postgres:bootcamp@localhost:5544/warehouse"
+SEEDED_COPY = "postgresql://agent_ro:agent_ro@localhost:5544/warehouse"
 # Claude reads every row it gets back, so a large result would swamp its context.
-MAX_ROWS = 100
+MAX_ROWS = 50
+TIMEOUT_MS = 10_000
 
 
-def run(sql: str, params: tuple | None = None) -> tuple[list[str], list[dict]]:
-    """Run one query and return its columns and at most MAX_ROWS rows."""
-    with psycopg.connect(os.environ.get("DATABASE_URL") or SEEDED_COPY) as conn, conn.cursor() as cur:
-        cur.execute(sql, params)
-        if cur.description is None:
-            return [], []
-        columns = [c.name for c in cur.description]
-        rows = [dict(zip(columns, map(_plain, row))) for row in cur.fetchmany(MAX_ROWS)]
-    return columns, rows
+def run(sql: str, params: tuple | None = None) -> tuple[list[str], list[dict], bool]:
+    """Run one query and return its columns, at most MAX_ROWS rows, and whether rows were cut off."""
+    url = os.environ.get("DATABASE_URL") or SEEDED_COPY
+    with psycopg.connect(url, options=f"-c statement_timeout={TIMEOUT_MS}") as conn:
+        conn.read_only = True
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            if cur.description is None:
+                return [], [], False
+            columns = [c.name for c in cur.description]
+            rows = [dict(zip(columns, map(_plain, row))) for row in cur.fetchmany(MAX_ROWS + 1)]
+    return columns, rows[:MAX_ROWS], len(rows) > MAX_ROWS
 
 
 def _plain(value):
