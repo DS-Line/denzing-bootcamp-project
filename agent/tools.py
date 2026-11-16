@@ -22,9 +22,18 @@ def _reply(summary: str, payload: object) -> dict:
     return {"content": [{"type": "text", "text": f"{summary}\n{json.dumps(payload)}"}]}
 
 
-def _error(message: str, hint: str) -> dict:
-    """Return an error Claude can act on: what went wrong, and what to try instead."""
-    return {"content": [{"type": "text", "text": f"Error: {message}\nHint: {hint}"}], "is_error": True}
+def _error(kind: str, message: str, hint: str) -> dict:
+    """Return a typed error Claude can act on: its kind, what went wrong, and what to try instead."""
+    return {"content": [{"type": "text", "text": f"Error ({kind}): {message}\nHint: {hint}"}], "is_error": True}
+
+
+def _db_error(error: psycopg.Error, hint: str) -> dict:
+    """Type a database error, since a timeout or a missing permission needs a different fix from a typo."""
+    if isinstance(error, psycopg.errors.QueryCanceled):
+        return _error("timeout", "the query took too long", "Aggregate more in SQL, or narrow the period.")
+    if isinstance(error, psycopg.errors.InsufficientPrivilege):
+        return _error("permission", _first_line(error), "Only the gold tables and etl.load_runs can be read.")
+    return _error("validation", _first_line(error), hint)
 
 
 def _first_line(error: Exception) -> str:
@@ -61,7 +70,7 @@ def build_server(turn: Answer):
             (schema or "gold", name),
         )
         if not rows:
-            return _error(f"there is no table called {table}", "Call describe_table with no table to list the tables.")
+            return _error("validation", f"there is no table called {table}", "Call describe_table with no table to list the tables.")
         return _reply(f"{len(rows)} columns", rows)
 
     @tool(
@@ -74,11 +83,11 @@ def build_server(turn: Answer):
         table, column = args["table"].strip(), args["column"].strip()
         # Both names go into the SQL text, so only plain identifiers are let through.
         if not TABLE.match(table) or not COLUMN.match(column):
-            return _error("table and column must be plain names", "Use names exactly as describe_table lists them.")
+            return _error("validation", "table and column must be plain names", "Use names exactly as describe_table lists them.")
         try:
             _, rows, _ = db.run(f"SELECT DISTINCT {column} AS value FROM {table} ORDER BY 1 LIMIT 20")
         except psycopg.Error as error:
-            return _error(_first_line(error), "Check the table and column with describe_table.")
+            return _db_error(error, "Check the table and column with describe_table.")
         return _reply(f"{len(rows)} values", [row["value"] for row in rows])
 
     @tool(
@@ -93,7 +102,7 @@ def build_server(turn: Answer):
         try:
             _, rows, capped = db.run(sql)
         except psycopg.Error as error:
-            return _error(_first_line(error), "Fix the SQL; describe_table shows the real tables and columns.")
+            return _db_error(error, "Fix the SQL; describe_table shows the real tables and columns.")
         # Claude often runs a small check query after the main one, so the chat keeps the last one on sales.
         if "fact_sales" in sql.lower():
             turn.sql, turn.rows = sql, rows

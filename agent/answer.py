@@ -4,12 +4,12 @@ import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, query
+from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions, HookMatcher, ResultMessage, query
 from dotenv import find_dotenv, load_dotenv
 
 from agent import tools
 from agent.guards import check_question, check_sql, log_decision, mask_rows
-from agent.prompts import SYSTEM_PROMPT
+from agent.prompts import REPORT_WRITER_PROMPT, SYSTEM_PROMPT
 from app.contract import Answer, Usage
 from app.steps import app_step, record_steps
 
@@ -70,15 +70,23 @@ def masking_hook(turn: Answer):
     return mask_output
 
 
+REPORT_WRITER = AgentDefinition(
+    description="Writes a short sales report for a manager. Give it the question, the period and the exact rows.",
+    prompt=REPORT_WRITER_PROMPT,
+    tools=[],
+)
+
+
 def options_for(chat_id: str, turn: Answer) -> ClaudeAgentOptions:
-    # In dontAsk mode only the warehouse tools and reading inside docs/ can run; everything else is refused.
+    # In dontAsk mode only the warehouse tools, the report writer and reading inside docs/ can run.
     return ClaudeAgentOptions(
         model="claude-opus-5-5",
         system_prompt=SYSTEM_PROMPT,
         cwd=str(DOCS),
-        tools=["Read", "Grep", "Glob"],
+        tools=["Read", "Grep", "Glob", "Agent"],
         mcp_servers={tools.SERVER: tools.build_server(turn)},
-        allowed_tools=[f"mcp__{tools.SERVER}__*"],
+        agents={"report-writer": REPORT_WRITER},
+        allowed_tools=["Agent", f"mcp__{tools.SERVER}__*"],
         permission_mode="dontAsk",
         hooks={
             "PreToolUse": [HookMatcher(matcher=f"mcp__{tools.SERVER}__run_query", hooks=[deny_unsafe_sql])],
