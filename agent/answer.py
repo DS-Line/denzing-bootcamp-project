@@ -1,4 +1,4 @@
-"""Answer one question from the chat: guarded on the way in, on every query, and masked on the way back."""
+"""Answer one question from the chat, guarded, masked and resumed from the chat's saved session."""
 
 import json
 from collections.abc import AsyncIterator
@@ -7,7 +7,7 @@ from pathlib import Path
 from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions, HookMatcher, ResultMessage, query
 from dotenv import find_dotenv, load_dotenv
 
-from agent import tools
+from agent import db, session, tools
 from agent.guards import check_question, check_sql, log_decision, mask_rows
 from agent.prompts import REPORT_WRITER_PROMPT, SYSTEM_PROMPT
 from app.contract import Answer, Usage
@@ -20,11 +20,6 @@ REFUSAL = (
     "I can only help with questions about the sales data. I can only read it, never change it, and I don't share "
     "customers' personal details."
 )
-
-# Chat id to its SDK session id and the cost so far, since the SDK reports a session's running total.
-# It lives in memory, so restarting the server forgets every chat.
-sessions: dict[str, tuple[str, float]] = {}
-
 
 async def deny_unsafe_sql(input_data, tool_use_id, context):
     """Refuse a run_query call before it runs unless its SQL passes the SQL guard."""
@@ -77,7 +72,7 @@ REPORT_WRITER = AgentDefinition(
 )
 
 
-def options_for(chat_id: str, turn: Answer) -> ClaudeAgentOptions:
+def options_for(resume: str | None, turn: Answer) -> ClaudeAgentOptions:
     # In dontAsk mode only the warehouse tools, the report writer and reading inside docs/ can run.
     return ClaudeAgentOptions(
         model="claude-opus-5-5",
@@ -95,7 +90,7 @@ def options_for(chat_id: str, turn: Answer) -> ClaudeAgentOptions:
             )],
         },
         setting_sources=[],
-        resume=sessions[chat_id][0] if chat_id in sessions else None,
+        resume=resume,
         max_turns=20,
         max_budget_usd=0.50,
     )
@@ -119,13 +114,21 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
             turn.blocked, turn.text, turn.usage = refused, REFUSAL, Usage(cost_usd=check_cost)
             yield turn
             return
+        loaded_at = db.last_loaded_at()
+        try:
+            resume, before, notice = session.lookup(chat_id, user, loaded_at)
+        except session.NotOwner:
+            turn.blocked, turn.text = "this chat belongs to another user", "Start a new chat to ask your own questions."
+            yield turn
+            return
         yield turn
-        async for message in query(prompt=question, options=options_for(chat_id, turn)):
+        async for message in query(prompt=question, options=options_for(resume, turn)):
             if isinstance(message, ResultMessage):
+                # The SDK reports the session's running cost, so this answer's cost is the rise since the last save.
                 spent = message.total_cost_usd or 0.0
-                before = sessions[chat_id][1] if chat_id in sessions else 0.0
-                sessions[chat_id] = (message.session_id, spent)
-                turn.text = (message.result or "").strip() or f"Stopped before an answer: {message.subtype}."
+                session.save(chat_id, user, loaded_at, message.session_id, spent)
+                text = (message.result or "").strip() or f"Stopped before an answer: {message.subtype}."
+                turn.text = f"_{notice}_\n\n{text}" if notice else text
                 turn.usage = usage_from(message, spent - before + check_cost)
             else:
                 record_steps(turn, message)

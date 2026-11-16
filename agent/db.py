@@ -31,3 +31,9 @@ def _plain(value):
     if hasattr(value, "isoformat"):
         return value.isoformat()
     return value
+
+
+def last_loaded_at() -> str:
+    """Return when the warehouse last loaded successfully, from the ETL load log."""
+    _, rows, _ = run("SELECT max(loaded_at) AS loaded_at FROM etl.load_runs WHERE status = 'success'")
+    return str(rows[0]["loaded_at"])
