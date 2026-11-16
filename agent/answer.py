@@ -1,5 +1,6 @@
-"""Answer one question from the chat: guarded on the way in, and on every query Claude runs."""
+"""Answer one question from the chat: guarded on the way in, on every query, and masked on the way back."""
 
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, que
 from dotenv import find_dotenv, load_dotenv
 
 from agent import tools
-from agent.guards import check_question, check_sql, log_decision
+from agent.guards import check_question, check_sql, log_decision, mask_rows
 from agent.prompts import SYSTEM_PROMPT
 from app.contract import Answer, Usage
 from app.steps import app_step, record_steps
@@ -15,7 +16,10 @@ from app.steps import app_step, record_steps
 load_dotenv(find_dotenv(usecwd=True))
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
-REFUSAL = "I can only help with questions about the sales data, and I can only read it, never change it."
+REFUSAL = (
+    "I can only help with questions about the sales data. I can only read it, never change it, and I don't share "
+    "customers' personal details."
+)
 
 # Chat id to its SDK session id and the cost so far, since the SDK reports a session's running total.
 # It lives in memory, so restarting the server forgets every chat.
@@ -34,6 +38,38 @@ async def deny_unsafe_sql(input_data, tool_use_id, context):
     }}
 
 
+def masking_hook(turn: Answer):
+    """Build a PostToolUse hook that masks personal data in a tool's output before Claude reads it."""
+
+    async def mask_output(input_data, tool_use_id, context):
+        response = input_data.get("tool_response")
+        blocks = response.get("content") if isinstance(response, dict) else response
+        if not isinstance(blocks, list) or not blocks or "text" not in blocks[0]:
+            return {}
+        summary, _, body = blocks[0]["text"].partition("\n")
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            return {}
+        if input_data["tool_name"].endswith("sample_values"):
+            column = input_data["tool_input"].get("column", "value")
+            rows, masked = mask_rows([{column: value} for value in payload])
+            payload = [row[column] for row in rows]
+        else:
+            payload, masked = mask_rows(payload)
+            if turn.rows:
+                turn.rows, _ = mask_rows(turn.rows)
+        if not masked:
+            return {}
+        updated = [{"type": "text", "text": f"{summary}, {masked} personal values masked\n{json.dumps(payload)}"}]
+        return {"hookSpecificOutput": {
+            "hookEventName": "PostToolUse",
+            "updatedToolOutput": {**response, "content": updated} if isinstance(response, dict) else updated,
+        }}
+
+    return mask_output
+
+
 def options_for(chat_id: str, turn: Answer) -> ClaudeAgentOptions:
     # In dontAsk mode only the warehouse tools and reading inside docs/ can run; everything else is refused.
     return ClaudeAgentOptions(
@@ -44,7 +80,12 @@ def options_for(chat_id: str, turn: Answer) -> ClaudeAgentOptions:
         mcp_servers={tools.SERVER: tools.build_server(turn)},
         allowed_tools=[f"mcp__{tools.SERVER}__*"],
         permission_mode="dontAsk",
-        hooks={"PreToolUse": [HookMatcher(matcher=f"mcp__{tools.SERVER}__run_query", hooks=[deny_unsafe_sql])]},
+        hooks={
+            "PreToolUse": [HookMatcher(matcher=f"mcp__{tools.SERVER}__run_query", hooks=[deny_unsafe_sql])],
+            "PostToolUse": [HookMatcher(
+                matcher=f"mcp__{tools.SERVER}__run_query|mcp__{tools.SERVER}__sample_values", hooks=[masking_hook(turn)],
+            )],
+        },
         setting_sources=[],
         resume=sessions[chat_id][0] if chat_id in sessions else None,
         max_turns=20,
