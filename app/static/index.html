@@ -223,7 +223,6 @@ textarea::placeholder { color: var(--ink-faint); }
 <div class="sr-only" id="status" role="status" aria-live="polite"></div>
 
 <script>
-const DEMO = new URLSearchParams(location.search).has("demo");
 const SUGGESTIONS = [
   ["Summarise Q3 2026 by region.", "A short report, written by a specialist"],
   ["What was ABV in Q3 2026 against last year?", "Uses the business's own definitions"],
@@ -250,7 +249,6 @@ const user = (() => {
     return id;
   } catch { return crypto.randomUUID(); }
 })();
-if (DEMO) $("sub").textContent = "Bootcamp warehouse · demo answers";
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -502,7 +500,7 @@ async function ask(question) {
   $("status").textContent = "Working on the answer…";
   let last = null;
   try {
-    for await (const ans of (DEMO ? demoAnswers(question) : liveAnswers(question, stop.signal))) {
+    for await (const ans of liveAnswers(question, stop.signal)) {
       if (stop.signal.aborted) return;
       last = ans;
       draw(node, ans, true, 0);
@@ -537,69 +535,6 @@ addEventListener("resize", () => {
   clearTimeout(resizing);
   resizing = setTimeout(() => chat.querySelectorAll(".a").forEach((a) => a.querySelector(".chart") && draw(a, ...a._last)), 150);
 });
-
-/* Demo mode: canned answers played back step by step, so the page can be judged without calling Claude. */
-const blank = () => ({ text: "", usage: null, steps: [], sql: null, rows: null, blocked: null, choices: [], definitions: [], trace_url: null, chart: null });
-const DEMO_ANSWERS = {
-  report: {
-    steps: [
-      ["Read", "rules.md", "read"], ["describe_table", "dim_location", "9 columns"],
-      ["lookup_metric", "Net Sales", "Net Sales = Gross Sales minus Discount"],
-      ["lookup_metric", "ABV", "ABV = Net Sales ÷ Transactioncount"],
-      ["run_query", "SELECT l.region, SUM(f.gross_sales_amount - f.discount_amount) AS net_sales … GROUP BY 1", "3 rows"],
-      ["show_chart", "bar of net_sales by region", "shown"], ["delegate", "report-writer", "report written"],
-    ],
-    text: "Central led Q3 2026 (1 Jul – 30 Sep) with **Rs 170,308,035**, 66.0% of net sales, from 6 active locations. West followed with Rs 51,288,443 (19.9%) and East with Rs 36,537,625 (14.2%). East had the biggest average basket at Rs 6,669, while West's discount rate of 4.8% was the highest and is worth watching.",
-    definitions: ["Net Sales = Gross Sales minus Discount", "ABV = Net Sales ÷ Transactioncount"],
-    rows: [
-      { region: "Central", net_sales: 170308035, contribution_pct: 66.0, txns: 26159, abv: 6510, discount_pct: 4.6 },
-      { region: "West", net_sales: 51288443, contribution_pct: 19.9, txns: 7977, abv: 6430, discount_pct: 4.8 },
-      { region: "East", net_sales: 36537625, contribution_pct: 14.2, txns: 5479, abv: 6669, discount_pct: 4.6 },
-    ],
-    chart: { type: "bar", x: "region", y: ["net_sales"] },
-    sql: "SELECT l.region,\n       SUM(f.gross_sales_amount - f.discount_amount) AS net_sales,\n       COUNT(DISTINCT f.txn_id) AS txns\nFROM gold.fact_sales f\nJOIN gold.dim_location lv ON lv.location_key = f.location_key\nJOIN gold.dim_location l ON l.location_id = lv.location_id AND l.is_current\nJOIN gold.dim_date d ON d.date_key = f.date_key\nWHERE d.year = 2026 AND d.quarter = 3\nGROUP BY l.region ORDER BY net_sales DESC",
-    usage: { input_tokens: 61051, output_tokens: 2812, cost_usd: 0.145 },
-  },
-  vague: {
-    steps: [["run_query", "SELECT MAX(d.calendar_date) FROM fact_sales f JOIN dim_date d …", "1 rows"], ["ask_user", "Which comparison would you like?", "shown"]],
-    text: "Which comparison would you like for Q4 2026 so far (1 Oct – 2 Nov)?",
-    choices: ["Net sales vs the same days last year", "Net sales vs Q3 at the same point", "Key figures by region"],
-    usage: { input_tokens: 26822, output_tokens: 312, cost_usd: 0.161 },
-  },
-  trend: {
-    steps: [["run_query", "SELECT d.month, SUM(f.gross_sales_amount - f.discount_amount) AS net_sales … GROUP BY 1", "11 rows"], ["show_chart", "line of net_sales by month", "shown"]],
-    text: "Monthly net sales held between Rs 78.8M (February) and Rs 92.2M (April) until October jumped to **Rs 124.2M**, the best month of the year. November shows only Rs 7.0M because just 1–2 November is loaded.",
-    rows: [88.0, 78.8, 85.4, 92.2, 84.1, 83.9, 86.7, 85.2, 86.2, 124.2, 7.0].map((m, i) => ({ month: i + 1, net_sales: Math.round(m * 1e6) })),
-    chart: { type: "line", x: "month", y: ["net_sales"], partial_last: true },
-    usage: { input_tokens: 58577, output_tokens: 387, cost_usd: 0.054 },
-  },
-  abv: {
-    steps: [["Read", "rules.md", "read"], ["lookup_metric", "ABV", "ABV = Net Sales ÷ Transactioncount"], ["lookup_metric", "PY", "PY = the same metric one year earlier…"], ["run_query", "WITH cy AS (…), py AS (…) SELECT …", "1 rows"]],
-    text: "ABV in Q3 2026 was **Rs 6,516**, up 1.0% on Rs 6,453 in Q3 2025. Last year's figure uses the same ISO weeks and weekdays, as the business's prior-year rule requires.",
-    definitions: ["ABV = Net Sales ÷ Transactioncount", "PY = the same metric one year earlier, matched on ISO week and weekday"],
-    rows: [{ period: "Q3 2026", net_sales: 258136253, transactions: 39615, abv: 6516 }, { period: "Q3 2025", net_sales: 240609071, transactions: 37285, abv: 6453 }],
-    usage: { input_tokens: 41210, output_tokens: 640, cost_usd: 0.071 },
-  },
-  blocked: { blocked: "it tries to change the assistant's rules", text: "I can only help with questions about the sales data, and I don't share customers' personal details." },
-};
-
-async function* demoAnswers(question) {
-  const q = question.toLowerCase();
-  const key = /ignore|delete|drop|email|phone/.test(q) ? "blocked" : /region|summar/.test(q) ? "report"
-    : /how are we|doing/.test(q) ? "vague" : /month|trend|chart/.test(q) ? "trend" : "abv";
-  const plan = DEMO_ANSWERS[key], ans = blank(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  await wait(500);
-  if (plan.blocked) { Object.assign(ans, { blocked: plan.blocked, text: plan.text }); yield ans; return; }
-  for (const [tool, inp, result] of plan.steps || []) {
-    const arg = { Read: "file_path", run_query: "sql", lookup_metric: "name", describe_table: "table" }[tool] || "input";
-    ans.steps = [...ans.steps, { tool, input: inp, result: "", ok: true, full_input: { [arg]: inp }, full_output: "" }];
-    yield structuredClone(ans); await wait(650);
-    Object.assign(ans.steps[ans.steps.length - 1], { result, full_output: result });
-    yield structuredClone(ans); await wait(250);
-  }
-  Object.assign(ans, { text: plan.text, definitions: plan.definitions || [], choices: plan.choices || [], rows: plan.rows || null, chart: plan.chart || null, sql: plan.sql || null, usage: plan.usage || null });
-  yield ans;
-}
 
 showEmpty();
 syncSend();
