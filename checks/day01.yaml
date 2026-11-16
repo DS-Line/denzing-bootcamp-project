@@ -1,0 +1,3 @@
+# Day 1: the agent writes tests for playground/utils.py, sees them fail, fixes the code and reruns them.
+- question: Write unit tests for utils.py that check it handles bad input without crashing, run them, and fix any failures.
+  expect: tests_pass
