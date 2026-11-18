@@ -63,6 +63,7 @@ def read_reply(result: ResultMessage | None) -> tuple[SqlReply | None, str | Non
 async def ask_claude(turn: Answer, chat_id: str, prompt: str, json_reply: bool) -> AsyncIterator[Answer | ResultMessage]:
     """Send one message in the chat's session, yielding the turn as steps arrive and the ResultMessage last."""
     async for message in query(prompt=prompt, options=options_for(chat_id, json_reply)):
+        record_steps(turn, message)
         if isinstance(message, ResultMessage):
             spent = message.total_cost_usd or 0.0
             before = sessions[chat_id][1] if chat_id in sessions else 0.0
@@ -70,7 +71,6 @@ async def ask_claude(turn: Answer, chat_id: str, prompt: str, json_reply: bool) 
             turn.usage = add_usage(turn.usage, message, spent - before)
             yield message
         else:
-            record_steps(turn, message)
             yield turn
 
 
@@ -98,8 +98,8 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
                 prompt = f"Your reply failed a check: {problem}. Fix it and reply again in the same format."
                 yield turn
                 continue
-            if reply.cannot_answer:
-                turn.text = reply.cannot_answer
+            if reply.reply:
+                turn.text = reply.reply
                 break
             turn.sql = reply.sql
             rows, prompt = pipeline.run_sql(turn, reply.sql)
