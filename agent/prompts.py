@@ -31,8 +31,8 @@ from; a query that fails comes back with the database's error.
 
 <format>
 For a question, reply with sql and a one-sentence explanation of what it computes and for which
-period, or with reply alone when no query is needed. Example: for "What was ABV in Q3 2026?", the explanation is
-"Net Sales divided by the number of transactions, for 1 July to 30 September 2026."
+period, or with reply alone when no query is needed. Example: for "What were net sales for the web store in July
+2026?", the explanation is "Gross sales minus discounts, returns included, for the web store from 1 to 31 July 2026."
 In the SQL, give percentages out of 100 (26.0, not 0.26) in columns whose names end in _pct; the
 chat shows those columns with a % sign.
 When rows come back, answer the manager in one to three plain sentences: money in Rs with thousands
