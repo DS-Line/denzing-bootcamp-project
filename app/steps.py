@@ -1,9 +1,7 @@
-"""Turn work into steps the chat shows: Claude's tool calls from the SDK, and the app's own work."""
+"""Turn Claude's tool calls from the SDK into the steps the chat shows."""
 
 import dataclasses
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 from claude_agent_sdk import AssistantMessage, ToolResultBlock, ToolUseBlock, UserMessage
@@ -29,18 +27,6 @@ def record_steps(turn: Answer, message: object) -> None:
                 step = next((s for s in turn.steps if s._tool_use_id == block.tool_use_id), None)
                 if step:
                     _finish(step, block)
-
-
-@contextmanager
-def app_step(turn: Answer, tool: str, label: str = "", full_input: dict | None = None) -> Iterator[Step]:
-    """Show the app's own work as a step; an exception marks it failed with the error, then carries on up."""
-    step = Step(tool=tool, input=_one_line(label), full_input=full_input or {}, by="app")
-    turn.steps.append(step)
-    try:
-        yield step
-    except Exception as error:
-        step.done(_first_line(str(error)), str(error).strip(), ok=False)
-        raise
 
 
 def _start(block: ToolUseBlock) -> Step:
