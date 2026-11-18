@@ -27,12 +27,17 @@
   --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --m-system: #6b4fa0;
+  --m-assistant: #2b6a4f;
+  --m-user: #1f6a80;
+  --m-result: #8a5a12;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #141917; --surface: #1a201d; --ink: #e6ebe8; --ink-soft: #aab5b0; --ink-faint: #7d8984;
     --line: #2d3632; --accent: #7cc4a1; --accent-ink: #0f1a15; --tint: #1e2b25;
     --ok: #7cc4a1; --bad: #ec8b80; --warn: #e3b25d; --warn-tint: #2b2416;
+    --m-system: #b9a2e8; --m-assistant: #7cc4a1; --m-user: #7cc3d6; --m-result: #e3b25d;
     color-scheme: dark;
   }
 }
@@ -57,6 +62,7 @@ header {
   font-size: 14px; cursor: pointer;
 }
 .ghost:hover { border-color: var(--accent); color: var(--accent); }
+.ghost[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); background: var(--tint); }
 .brand, .ghost { white-space: nowrap; }
 
 /* Conversation */
@@ -150,7 +156,38 @@ table.rows .num { text-align: right; }
 /* Footer under an answer */
 .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-faint); align-items: center; }
 .meta button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: 13px; }
-pre.sql {
+/* SDK message panel: every message the SDK streamed, in arrival order, docked beside the chat */
+.msglog {
+  --dock: 26rem;
+  position: fixed; top: 61px; right: 0; bottom: 0; z-index: 4; width: min(var(--dock), 100vw);
+  display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line);
+}
+.msglog[hidden] { display: none; }
+.msglog-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.msglog-head span { color: var(--ink-faint); font-size: 13px; }
+.msglog-list { overflow: auto; padding: 8px; display: grid; gap: 4px; align-content: start; }
+.msglog-q { font-size: 13px; color: var(--ink-soft); padding: 10px 6px 4px; border-top: 1px dashed var(--line); }
+.msglog-q:first-child { border-top: 0; padding-top: 2px; }
+.msglog-empty { color: var(--ink-faint); font-size: 14px; padding: 6px; }
+.msg summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 8px; cursor: pointer; font-size: 13px; list-style: none; }
+.msg summary::-webkit-details-marker { display: none; }
+.msg summary:hover { background: var(--tint); }
+.msg .mtype { --mt: var(--ink-soft); font-family: var(--mono); font-size: 11.5px; padding: 1px 7px; border-radius: 999px; color: var(--mt); background: color-mix(in srgb, var(--mt) 14%, transparent); }
+.msg .mprev { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg time { font-family: var(--mono); font-size: 11.5px; color: var(--ink-faint); }
+.msg pre { margin: 4px 0 6px; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border-radius: 8px; }
+.msg .t-SystemMessage { --mt: var(--m-system); }
+.msg .t-AssistantMessage { --mt: var(--m-assistant); }
+.msg .t-UserMessage { --mt: var(--m-user); }
+.msg .t-ResultMessage { --mt: var(--m-result); }
+.msg .t-RateLimitEvent { --mt: var(--warn); }
+/* The chat centres in the space left of the open panel; a phone has no room, so the panel covers it. */
+@media (min-width: 900px) {
+  body.log-open main, body.log-open .bar { margin-left: max(0px, calc((100vw - 26rem - 820px) / 2)); margin-right: calc(26rem + max(0px, calc((100vw - 26rem - 820px) / 2))); }
+  body.log-open .composer { right: 26rem; }
+}
+
+pre.sql, pre.code {
   margin: 0; padding: 12px 14px; font-family: var(--mono); font-size: 12.5px; line-height: 1.55;
   white-space: pre-wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
 }
@@ -194,11 +231,17 @@ textarea::placeholder { color: var(--ink-faint); }
   <div class="bar">
     <div class="brand">Retail agent<i>.</i></div>
     <div class="spacer"></div>
+    <button class="ghost" id="log" aria-expanded="false" aria-controls="msglog">SDK messages</button>
     <button class="ghost" id="new">New chat</button>
   </div>
 </header>
 
 <main id="chat"></main>
+
+<aside class="msglog" id="msglog" aria-label="SDK messages" hidden>
+  <div class="msglog-head"><b>SDK messages</b><span>as they arrive</span></div>
+  <div class="msglog-list" id="msglist"></div>
+</aside>
 
 <div class="composer">
   <form class="box" id="form">
@@ -213,7 +256,7 @@ textarea::placeholder { color: var(--ink-faint); }
 
 <script>
 const $ = (id) => document.getElementById(id);
-const chat = $("chat"), input = $("input"), send = $("send");
+const chat = $("chat"), input = $("input"), send = $("send"), msglist = $("msglist");
 let busy = false, turns = 0, current = null;
 
 /** Start a chat id that this tab remembers across reloads until New chat is pressed. */
@@ -244,8 +287,15 @@ function inline(s) {
     .replace(/(^|[\s(])_(.+?)_(?=[\s.,;:)]|$)/g, "$1<em>$2</em>");
 }
 
-/** Render the small subset of markdown the agent writes: paragraphs, bullets, bold, code and tables. */
+/** Render the small subset of markdown the agent writes: code blocks, paragraphs, bullets, bold, code and tables. */
 function markdown(text) {
+  return text.split(/^```\w*\n([\s\S]*?)^```$/m)
+    .map((chunk, i) => (i % 2 ? `<pre class="code">${escapeHtml(chunk.replace(/\n$/, ""))}</pre>` : prose(chunk)))
+    .join("");
+}
+
+function prose(text) {
+  if (!text.trim()) return "";
   const blocks = text.trim().split(/\n{2,}/);
   return blocks.map((block) => {
     const lines = block.split("\n");
@@ -469,6 +519,49 @@ async function* liveAnswers(question, signal) {
   }
 }
 
+/** Add the answer's SDK messages that the panel hasn't shown yet, stamped with when they arrived. */
+function logMessages(group, messages) {
+  for (const m of messages.slice(group.shown)) {
+    const time = new Date().toTimeString().slice(0, 8);
+    const row = document.createElement("details");
+    row.className = "msg";
+    row.innerHTML = `<summary><span class="mtype t-${escapeHtml(m.type)}">${escapeHtml(m.type)}</span>`
+      + `<span class="mprev">${escapeHtml(preview(m))}</span><time>${time}</time></summary>`
+      + `<pre>${escapeHtml(JSON.stringify(m, null, 2))}</pre>`;
+    msglist.appendChild(row);
+  }
+  group.shown = messages.length;
+}
+
+function preview(m) {
+  if (Array.isArray(m.content)) return m.content.map((b) => b.type + (b.name ? ` ${b.name}` : "")).join(" · ");
+  if (typeof m.content === "string") return m.content;
+  if (m.rate_limit_info) return [m.rate_limit_info.status, m.rate_limit_info.rate_limit_type].filter(Boolean).join(" · ");
+  if (m.type === "ResultMessage") return [m.subtype, m.total_cost_usd != null && `$${m.total_cost_usd.toFixed(3)}`].filter(Boolean).join(" · ");
+  return m.subtype || JSON.stringify(m);
+}
+
+function startLog(question) {
+  const empty = msglist.querySelector(".msglog-empty");
+  if (empty) msglist.textContent = "";
+  const head = document.createElement("div");
+  head.className = "msglog-q";
+  head.textContent = question;
+  msglist.appendChild(head);
+  return { shown: 0 };
+}
+
+function clearLog() {
+  msglist.innerHTML = `<div class="msglog-empty">Ask a question to see each SDK message as it arrives.</div>`;
+}
+
+function showLog(open) {
+  $("msglog").hidden = !open;
+  document.body.classList.toggle("log-open", open);
+  $("log").setAttribute("aria-expanded", String(open));
+  try { localStorage.setItem("msglog", open ? "1" : ""); } catch {}
+}
+
 async function ask(question) {
   question = question.trim();
   if (!question || busy) return;
@@ -482,6 +575,7 @@ async function ask(question) {
   turn.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   const started = performance.now();
   const stop = (current = new AbortController());
+  const log = startLog(question);
   $("status").textContent = "Working on the answer…";
   let last = null;
   try {
@@ -489,6 +583,7 @@ async function ask(question) {
       if (stop.signal.aborted) return;
       last = ans;
       draw(node, ans, true, 0);
+      logMessages(log, ans.messages);
     }
     if (!last) throw new Error("No answer came back. Check the terminal running the app for the error, then ask again.");
     draw(node, last, false, performance.now() - started);
@@ -513,8 +608,9 @@ const syncSend = () => { send.disabled = busy || !input.value.trim(); };
 input.addEventListener("input", () => { resize(); syncSend(); });
 $("new").addEventListener("click", () => {
   current?.abort(); current = null; busy = false;
-  chatId = freshChatId(); turns = 0; showEmpty(); syncSend(); input.focus();
+  chatId = freshChatId(); turns = 0; showEmpty(); clearLog(); syncSend(); input.focus();
 });
+$("log").addEventListener("click", () => showLog($("msglog").hidden));
 let resizing;
 addEventListener("resize", () => {
   clearTimeout(resizing);
@@ -522,6 +618,8 @@ addEventListener("resize", () => {
 });
 
 showEmpty();
+clearLog();
+try { showLog(localStorage.getItem("msglog") === "1"); } catch {}
 syncSend();
 input.focus();
 </script>
