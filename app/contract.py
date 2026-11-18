@@ -58,3 +58,4 @@ class Answer(BaseModel):
     definitions: list[str] = Field(default_factory=list)
     trace_url: str | None = None
     chart: Chart | None = None
+    messages: list[dict] = Field(default_factory=list)
