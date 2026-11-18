@@ -97,6 +97,9 @@ async def run_agent(question: str, chat_id: str, user: str) -> AsyncIterator[Ans
             )],
         },
         setting_sources=[],
+        # Claude Code runs subagents in the background by default; then the main agent gets a launch notice
+        # instead of the report and writes its own.
+        env={"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
         resume=resume,
         max_turns=20,
         max_budget_usd=0.50,
