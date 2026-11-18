@@ -37,7 +37,7 @@ def db_error(e: psycopg.Error, hint: str) -> dict:
 
 
 def make_tools(turn: Answer) -> list:
-    """Make this question's tools; run_query and ask_user fill in parts of `turn` for the chat."""
+    """Make this question's tools; run_query and ask_user fill in the table and the choices under the answer."""
 
     @tool(
         "describe_table",
@@ -99,9 +99,9 @@ def make_tools(turn: Answer) -> list:
             rows, capped = db.run(sql)
         except psycopg.Error as e:
             return db_error(e, "Fix the SQL; describe_table shows the real tables and columns.")
-        # Claude often runs a small check query after the main one, so the chat keeps the last one on sales.
+        # Claude often runs a small check query after the main one, so the table keeps the last one on sales.
         if "fact_sales" in sql.lower():
-            turn.sql, turn.rows = sql, rows
+            turn.rows = rows
         summary = f"{len(rows)} rows" + (", cut off at the row cap; aggregate in SQL to see everything" if capped else "")
         return reply(summary, rows)
 
