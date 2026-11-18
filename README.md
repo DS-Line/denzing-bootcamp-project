@@ -23,6 +23,5 @@ make check DAY=1         # the day's check; DAY=all runs days 3 to 9
   (`WAREHOUSE_ADMIN_URL=… make customers`).
 - `checks/` holds each day's check questions and the checker behind `make check`.
 - `playground/` is a small file with bugs, for day 1.
-- `examples/toy_loop.py` is the agent loop with a pretend model (`make toy`).
 
 Each day's finished result lives on the `day-NN` branch, published after that day's check.
