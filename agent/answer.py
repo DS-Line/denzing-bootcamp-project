@@ -118,7 +118,7 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
         try:
             resume, before, notice = session.lookup(chat_id, user, loaded_at)
         except session.NotOwner:
-            turn.blocked, turn.text = "this chat belongs to another user", "Start a new chat to ask your own questions."
+            turn.blocked, turn.text = "chat not found", "There is no chat with that id. Start a new chat to ask your question."
             yield turn
             return
         yield turn
