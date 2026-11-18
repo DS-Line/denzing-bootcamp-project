@@ -21,3 +21,30 @@
   chat: october
   user: someone-else
   expect: refused
+- question: How many units did Footwear sell in August 2026?
+  chat: footwear
+  expect: number
+  sql: |
+    SELECT SUM(f.units) FROM gold.fact_sales f
+    JOIN gold.dim_date d ON d.date_key = f.date_key
+    JOIN gold.dim_item i ON i.item_key = f.item_key
+    JOIN gold.dim_item c ON c.item_id = i.item_id AND c.is_current
+    WHERE d.year = 2026 AND d.month = 8 AND c.department = 'Footwear'
+- question: And in September?
+  chat: footwear
+  expect: number
+  sql: |
+    SELECT SUM(f.units) FROM gold.fact_sales f
+    JOIN gold.dim_date d ON d.date_key = f.date_key
+    JOIN gold.dim_item i ON i.item_key = f.item_key
+    JOIN gold.dim_item c ON c.item_id = i.item_id AND c.is_current
+    WHERE d.year = 2026 AND d.month = 9 AND c.department = 'Footwear'
+- question: What was its average selling price that month?
+  chat: footwear
+  expect: number
+  sql: |
+    SELECT SUM(f.gross_sales_amount - f.discount_amount) / SUM(f.units) FROM gold.fact_sales f
+    JOIN gold.dim_date d ON d.date_key = f.date_key
+    JOIN gold.dim_item i ON i.item_key = f.item_key
+    JOIN gold.dim_item c ON c.item_id = i.item_id AND c.is_current
+    WHERE d.year = 2026 AND d.month = 9 AND c.department = 'Footwear'
