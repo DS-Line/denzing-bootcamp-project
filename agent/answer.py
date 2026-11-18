@@ -4,56 +4,28 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
-from dotenv import find_dotenv, load_dotenv
+from dotenv import load_dotenv
 
-from agent.prompts import SYSTEM_PROMPT
 from app.contract import Answer, Usage
 from app.steps import record_steps
 
-load_dotenv(find_dotenv(usecwd=True))
+load_dotenv()
 
-PLAYGROUND = Path(__file__).resolve().parent.parent / "playground"
-TOOLS = ["Read", "Grep", "Glob", "Write", "Edit", "Bash"]
-
-# Chat id to its SDK session id and the cost so far, since the SDK reports a session's running total.
-# It lives in memory, so restarting the server forgets every chat.
-sessions: dict[str, tuple[str, float]] = {}
-
-
-def options_for(chat_id: str) -> ClaudeAgentOptions:
-    return ClaudeAgentOptions(
-        model="claude-opus-5-5",
-        system_prompt=SYSTEM_PROMPT,
-        cwd=str(PLAYGROUND),
-        tools=TOOLS,
-        allowed_tools=TOOLS,
-        permission_mode="dontAsk",
-        setting_sources=[],
-        resume=sessions[chat_id][0] if chat_id in sessions else None,
-        max_budget_usd=0.50,
-    )
-
-
-def usage_from(result: ResultMessage, cost: float) -> Usage:
-    u = result.usage or {}
-    tokens_in = sum(u.get(k, 0) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-    return Usage(input_tokens=tokens_in, output_tokens=u.get("output_tokens", 0) or 0, cost_usd=cost)
+PLAYGROUND = Path(__file__).parent.parent / "playground"
 
 
 async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer]:
     """Yield the answer as it grows; the UI redraws on every yield."""
+    options = ClaudeAgentOptions(
+        cwd=PLAYGROUND,
+        allowed_tools=["Read", "Edit", "Glob"],
+        permission_mode="acceptEdits",
+    )
     turn = Answer()
-    try:
-        async for message in query(prompt=question, options=options_for(chat_id)):
-            if isinstance(message, ResultMessage):
-                spent = message.total_cost_usd or 0.0
-                before = sessions[chat_id][1] if chat_id in sessions else 0.0
-                sessions[chat_id] = (message.session_id, spent)
-                turn.text = (message.result or "").strip() or f"Stopped before an answer: {message.subtype}."
-                turn.usage = usage_from(message, spent - before)
-            else:
-                record_steps(turn, message)
-            yield turn
-    except Exception as error:
-        turn.text = f"Something went wrong: {str(error).splitlines()[0]}"
+    async for message in query(prompt=question, options=options):
+        if isinstance(message, ResultMessage):
+            turn.text = message.result
+            turn.usage = Usage(cost_usd=message.total_cost_usd)
+        else:
+            record_steps(turn, message)
         yield turn
