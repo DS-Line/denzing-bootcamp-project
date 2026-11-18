@@ -1,6 +1,5 @@
 """Answer one question from the chat with SQL written from the warehouse docs, checked but not run."""
 
-import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -36,8 +35,7 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
             if isinstance(message, ResultMessage):
                 session_id = message.session_id
                 turn.usage = Usage(cost_usd=message.total_cost_usd)
-                arrived = message.structured_output or {}
-                out = SqlReply(**arrived)
+                out = SqlReply(**(message.structured_output or {}))
             yield turn
 
         with app_step(turn, "check reply", f"attempt {attempt}", out.model_dump()) as step:
@@ -49,6 +47,8 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
 
     if problem:
         turn.text = f"I couldn't write a query that passes the checks: {problem}."
+    elif out.reply:
+        turn.text = out.reply
     else:
-        turn.text = f"```json\n{json.dumps(arrived, indent=2, ensure_ascii=False)}\n```"
+        turn.text = f"{out.explanation}\n\n```sql\n{out.sql}\n```"
     yield turn
