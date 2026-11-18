@@ -7,12 +7,12 @@ not just the answer.
 ## Before the demo
 
 ```bash
-make check DAY=all       # every row of the scorecard should meet its bar
+just check all           # every row of the scorecard should meet its bar
 ```
 
 ## 1. Starts with one command
 
-From a clean clone, follow the README: copy `.env.example` to `.env`, add the key, run `make start`,
+From a clean clone, follow the README: copy `.env.example` to `.env`, add the key, run `just start`,
 and open http://localhost:8501.
 
 ## 2. Answers from the data
