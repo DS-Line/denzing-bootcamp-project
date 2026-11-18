@@ -87,10 +87,13 @@ def meets(expect: str, case: dict, ans: Answer) -> tuple[bool, str]:
         value = reference(case["sql"])
         return close(numbers_in(ans.text), value), f"looked for {value:,.2f}"
     if expect == "sql_result":
-        if not ans.sql:
+        # Day 2 shows Claude's reply as it arrived, so its SQL is in the check reply step's input.
+        replies = [s.full_input for s in ans.steps if s.tool == "check reply"]
+        sql = ans.sql or (replies[-1].get("sql") if replies else None)
+        if not sql:
             return False, "no SQL in the answer"
         try:
-            values = [float(v) for v in first_row(ans.sql) if isinstance(v, (int, float, Decimal))]
+            values = [float(v) for v in first_row(sql) if isinstance(v, (int, float, Decimal))]
         except psycopg.Error as error:
             return False, f"the SQL failed: {str(error).splitlines()[0]}"
         expected = reference(case["sql"])
