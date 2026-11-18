@@ -1,24 +1,17 @@
-"""Answer one question from the chat with the Agent SDK, working on the code in playground/."""
+"""Answer one question from the chat with the Agent SDK, which can read and run anything in the repo."""
 
 from collections.abc import AsyncIterator
-from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
-from dotenv import load_dotenv
 
 from app.contract import Answer, Usage
 from app.steps import record_steps
-
-load_dotenv()
-
-PLAYGROUND = Path(__file__).parent.parent / "playground"
 
 
 async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer]:
     """Yield the answer as it grows; the UI redraws on every yield."""
     options = ClaudeAgentOptions(
-        cwd=PLAYGROUND,
-        allowed_tools=["Read", "Edit", "Glob"],
+        allowed_tools=["Read", "Edit", "Glob", "Bash"],
         permission_mode="acceptEdits",
     )
     turn = Answer()
