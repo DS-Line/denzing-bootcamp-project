@@ -1,4 +1,4 @@
-"""Ask the app each day's check questions and score the answers: `make check DAY=3`, or DAY=all for days 3 to 9."""
+"""Ask the app each day's check questions and score the answers: `just check 3`, or `just check all` for days 3 to 9."""
 
 import argparse
 import asyncio

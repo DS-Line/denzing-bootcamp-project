@@ -7,24 +7,24 @@ data is masked before Claude sees it.
 
 ## Start it
 
-You need Docker and an Anthropic API key.
+You need Docker, [just](https://just.systems/man/en/packages.html) and an Anthropic API key.
 
 ```bash
 cp .env.example .env     # add your Anthropic API key
-make start               # builds the app, loads the warehouse once, serves the chat
+just start               # builds the app, loads the warehouse once, serves the chat
 ```
 
 Then open http://localhost:8501. The first start builds the image and loads the seeded warehouse,
-which takes a few minutes; later starts take seconds. `make stop` stops everything; the warehouse
+which takes a few minutes; later starts take seconds. `just stop` stops everything; the warehouse
 keeps its data.
 
 ## Check it
 
-With `make start` running:
+With `just start` running:
 
 ```bash
-make check DAY=all       # asks the check questions for days 3 to 9 and prints the score
-make ask Q="What was ABV in Q3 2026?"
+just check all           # asks the check questions for days 3 to 9 and prints the score
+just ask "What was ABV in Q3 2026?"
 ```
 
 The checks compare each answer with reference SQL run on the same database, so they pass on your own
@@ -32,7 +32,7 @@ Gold layer as well as on the seeded copy.
 
 ## How it is put together
 
-- `agent/run_agent.py` is the one way in. The chat, the checks and `make ask` all go through it, so
+- `agent/run_agent.py` is the one way in. The chat, the checks and `just ask` all go through it, so
   no path skips a guard or the mask.
 - `agent/tools.py` holds the warehouse tools Claude calls (`describe_table`, `sample_values`,
   `run_query`, `ask_user`), served by an MCP server inside the app.
@@ -47,5 +47,5 @@ The app runs in Docker with the repo mounted, so edits reload by themselves.
 ## Your own Gold layer
 
 Set `APP_DATABASE_URL` in `.env` to a read-only role on your own warehouse, using
-`host.docker.internal` for a database on your machine, then restart. `WAREHOUSE_ADMIN_URL=… make
+`host.docker.internal` for a database on your machine, then restart. `WAREHOUSE_ADMIN_URL=… just
 customers` adds loyalty customers to it.
