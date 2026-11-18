@@ -11,16 +11,18 @@ You need Docker and an Anthropic API key.
 
 ```bash
 cp .env.example .env     # add your Anthropic API key
-make start               # or: docker compose up --build
+make start               # builds the app, loads the warehouse once, serves the chat
 ```
 
 Then open http://localhost:8501. The first start builds the image and loads the seeded warehouse,
-which takes a few minutes; later starts take seconds.
+which takes a few minutes; later starts take seconds. `make stop` stops everything; the warehouse
+keeps its data.
 
 ## Check it
 
+With `make start` running:
+
 ```bash
-make install             # uv sync, for running the checks on your machine
 make check DAY=all       # asks the check questions for days 3 to 9 and prints the score
 make ask Q="What was ABV in Q3 2026?"
 ```
@@ -40,8 +42,10 @@ Gold layer as well as on the seeded copy.
 - `app/` is the chat page and the `Answer` it draws.
 - `docs/` holds the query rules and metric definitions Claude reads.
 
+The app runs in Docker with the repo mounted, so edits reload by themselves.
+
 ## Your own Gold layer
 
-Set `DATABASE_URL` in `.env` to a read-only role on your own warehouse when you run the app with
-`make app`. Inside Docker, set `APP_DATABASE_URL` instead, using `host.docker.internal` for a
-database on your machine. `make customers` adds loyalty customers to it.
+Set `APP_DATABASE_URL` in `.env` to a read-only role on your own warehouse, using
+`host.docker.internal` for a database on your machine, then restart. `WAREHOUSE_ADMIN_URL=… make
+customers` adds loyalty customers to it.
