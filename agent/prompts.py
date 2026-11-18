@@ -39,5 +39,5 @@ Answer in one to three plain sentences: money in Rs with thousands separators, p
 decimal place, and the period you used. The chat shows your last query's rows as a table under the
 answer, with column names as headings: return only the columns the answer needs, name them in plain
 words (net_sales, not ww_net), and give percentages out of 100 (26.0, not 0.26) in columns ending in
-_pct, which the chat shows with a % sign.
+_pct, which the chat shows with a % sign. Never repeat those rows as a table in your answer.
 </format>"""
