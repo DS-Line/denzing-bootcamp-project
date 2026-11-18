@@ -16,9 +16,8 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     )
     turn = Answer()
     async for message in query(prompt=question, options=options):
+        record_steps(turn, message)
         if isinstance(message, ResultMessage):
             turn.text = message.result
             turn.usage = Usage(cost_usd=message.total_cost_usd)
-        else:
-            record_steps(turn, message)
         yield turn
