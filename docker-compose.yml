@@ -41,6 +41,8 @@ services:
     environment:
       DATABASE_URL: ${APP_DATABASE_URL:-postgresql://agent_ro:agent_ro@warehouse:5432/warehouse}
       LIVE_RELOAD: "1"
+      # The SDK keeps session transcripts under HOME; inside the repo, they outlive a restart.
+      HOME: /app/.home
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
