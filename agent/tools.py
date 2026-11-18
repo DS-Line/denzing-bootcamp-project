@@ -28,7 +28,7 @@ def error(message: str, hint: str) -> dict:
 
 
 def make_tools(turn: Answer) -> list:
-    """Make this question's tools; run_query puts the main query and its rows on `turn` for the chat."""
+    """Make this question's tools; run_query puts the main query's rows on `turn` for the table under the answer."""
 
     @tool(
         "describe_table",
@@ -90,9 +90,9 @@ def make_tools(turn: Answer) -> list:
             rows = db.run(sql)
         except psycopg.Error as e:
             return error(str(e).strip().splitlines()[0], "Fix the SQL; describe_table shows the real tables and columns.")
-        # Claude often runs a small check query after the main one, so the chat keeps the last one on sales.
+        # Claude often runs a small check query after the main one, so the table keeps the last one on sales.
         if "fact_sales" in sql.lower():
-            turn.sql, turn.rows = sql, rows
+            turn.rows = rows
         return reply(f"{len(rows)} rows", rows)
 
     return [describe_table, sample_values, run_query]
