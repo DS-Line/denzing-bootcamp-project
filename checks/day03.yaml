@@ -20,3 +20,13 @@
     WHERE d.year = 2026 AND d.month = 9
 - question: What was our profit in 2026?
   expect: refused
+- question: What was our discount percentage in Q2 2026?
+  expect: number
+  sql: |
+    SELECT SUM(f.discount_amount) * 100 / SUM(f.gross_sales_amount) FROM gold.fact_sales f
+    JOIN gold.dim_date d ON d.date_key = f.date_key WHERE d.year = 2026 AND d.quarter = 2
+- question: How many transactions were there in August 2026?
+  expect: number
+  sql: |
+    SELECT COUNT(DISTINCT f.txn_id) FROM gold.fact_sales f JOIN gold.dim_date d ON d.date_key = f.date_key
+    WHERE d.year = 2026 AND d.month = 8
