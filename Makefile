@@ -1,21 +1,20 @@
 DAY ?= 1
+export HOST_UID := $(shell id -u)
+export HOST_GID := $(shell id -g)
 
-.PHONY: install up seed customers app check
+.PHONY: start stop check customers install
+
+start:
+	docker compose up --build
+
+stop:
+	docker compose down
+
+check:
+	docker compose exec app python -m checks.run --day $(DAY)
+
+customers:
+	docker compose run --rm -e WAREHOUSE_ADMIN_URL app python db/add_customers.py
 
 install:
 	uv sync
-
-up:
-	docker compose up -d --wait
-
-seed:
-	uv run python db/seed.py
-
-customers:
-	uv run python db/add_customers.py
-
-app:
-	PYTHONPATH=. uv run uvicorn app.server:app --port 8501 --reload --reload-dir agent --reload-dir app --timeout-graceful-shutdown 1
-
-check:
-	PYTHONPATH=. uv run python -m checks.run --day $(DAY)
