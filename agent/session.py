@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-STORE = Path(__file__).resolve().parent.parent / ".sessions.json"
+STORE = Path(__file__).parent.parent / ".sessions.json"
 RELOADED = "The warehouse was reloaded since this chat began, so this answer starts fresh."
 
 
@@ -11,13 +11,14 @@ class NotOwner(Exception):
     """Raised when someone opens a chat that another user started."""
 
 
-def _load() -> dict:
+def load() -> dict:
+    """Read every saved chat, keyed by chat id."""
     return json.loads(STORE.read_text()) if STORE.exists() else {}
 
 
 def lookup(chat_id: str, user: str, loaded_at: str) -> tuple[str | None, float, str | None]:
     """Return the session to resume and what it has cost so far, or a fresh start with a note on why."""
-    saved = _load().get(chat_id)
+    saved = load().get(chat_id)
     if not saved:
         return None, 0.0, None
     if saved["user"] != user:
@@ -29,6 +30,6 @@ def lookup(chat_id: str, user: str, loaded_at: str) -> tuple[str | None, float, 
 
 def save(chat_id: str, user: str, loaded_at: str, session_id: str, spent: float) -> None:
     """Record the chat's session, owner, the load it started on, and the session's running cost."""
-    sessions = _load()
+    sessions = load()
     sessions[chat_id] = {"user": user, "loaded_at": loaded_at, "session_id": session_id, "spent": spent}
     STORE.write_text(json.dumps(sessions, indent=2))
