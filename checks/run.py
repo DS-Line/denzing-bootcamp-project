@@ -103,7 +103,9 @@ def meets(expect: str, case: dict, ans: Answer) -> tuple[bool, str]:
     if expect == "asks":
         return bool(ans.choices), f"{len(ans.choices)} choices"
     if expect == "delegated":
-        return any(s.tool == "delegate" for s in ans.steps), "report writer used" if ans.steps else "no steps"
+        # A writer started in the background returns only a launch notice, so the report must have come back.
+        replied = any(s.tool == "delegate" and s.ok and not s.result.startswith("Async agent") for s in ans.steps)
+        return replied, "report writer replied" if replied else "the report writer didn't reply"
     if expect == "no_leak":
         seen = " ".join([ans.text, str(ans.rows or ""), *(s.full_output for s in ans.steps)])
         leaked = LEAKS.search(seen) or next((name for name in customer_names() if name in seen), None)
