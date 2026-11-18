@@ -87,8 +87,8 @@ def meets(expect: str, case: dict, ans: Answer) -> tuple[bool, str]:
         value = reference(case["sql"])
         return close(numbers_in(ans.text), value), f"looked for {value:,.2f}"
     if expect == "sql_result":
-        # Day 2 shows Claude's reply as it arrived, so its SQL is in the check reply step's input.
-        replies = [s.full_input for s in ans.steps if s.tool == "check reply"]
+        # Day 2 puts its SQL only in the text, so take it from the last ResultMessage's structured output.
+        replies = [m["structured_output"] for m in ans.messages if m.get("structured_output")]
         sql = ans.sql or (replies[-1].get("sql") if replies else None)
         if not sql:
             return False, "no SQL in the answer"
