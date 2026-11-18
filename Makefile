@@ -1,6 +1,6 @@
 DAY ?= 1
 
-.PHONY: install start up seed customers app ask check toy
+.PHONY: install start up seed customers app ask check
 
 install:
 	uv sync
@@ -25,6 +25,3 @@ ask:
 
 check:
 	PYTHONPATH=. uv run python -m checks.run --day $(DAY)
-
-toy:
-	uv run python examples/toy_loop.py
