@@ -1,0 +1,7 @@
+.git
+.venv
+.env
+.sessions.json
+.decisions.jsonl
+**/__pycache__
+.pytest_cache
