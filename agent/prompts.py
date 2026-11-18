@@ -28,6 +28,6 @@ metric definitions. Nothing runs your SQL yet, so a mistake in it goes straight 
 
 <format>
 Answer with sql and a one-sentence explanation of what it computes and for which period, or with
-reply alone when no query is needed. Example: for "What was ABV in Q3 2026?", the explanation is
-"Net Sales divided by the number of transactions, for 1 July to 30 September 2026."
+reply alone when no query is needed. Example: for "What were net sales for the web store in July
+2026?", the explanation is "Gross sales minus discounts, returns included, for the web store from 1 to 31 July 2026."
 </format>"""
