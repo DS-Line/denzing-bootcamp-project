@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import AsyncIterator
-from pathlib import Path
 
 from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions, HookMatcher, ResultMessage, create_sdk_mcp_server, query
 
@@ -12,7 +11,6 @@ from agent.prompts import REPORT_WRITER_PROMPT, SYSTEM_PROMPT
 from app.contract import Answer, Usage
 from app.steps import record_steps
 
-DOCS = Path(__file__).parent.parent / "docs"
 REFUSAL = (
     "I can only help with questions about the sales data. I can only read it, never change it, and I don't share "
     "customers' personal details."
@@ -71,11 +69,10 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
         return
 
     server = create_sdk_mcp_server(tools.SERVER, tools=tools.make_tools(turn))
-    # In dontAsk mode only the warehouse tools, the report writer and reading inside docs/ can run.
+    # In dontAsk mode only the warehouse tools and the report writer can run.
     options = ClaudeAgentOptions(
         system_prompt=SYSTEM_PROMPT,
-        cwd=DOCS,
-        tools=["Read", "Grep", "Glob", "Agent"],
+        tools=["Agent"],
         mcp_servers={tools.SERVER: server},
         agents={"report-writer": REPORT_WRITER},
         allowed_tools=["Agent", f"mcp__{tools.SERVER}__*"],
