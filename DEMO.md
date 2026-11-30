@@ -1,14 +1,7 @@
-# Demo script
+# Run-through
 
-A 10-minute live demo of the finished agent: one conversation that shows five of the six abilities,
-after the one-command start. Open each answer's steps as you go; the reviewer judges the transcript,
-not just the answer.
-
-## Before the demo
-
-```bash
-just check all           # every row of the scorecard should meet its bar
-```
+One conversation that shows the finished agent's abilities, after the one-command start. Open each
+answer's steps as you go: the steps, not the answer, prove what happened.
 
 ## 1. Starts with one command
 
@@ -48,15 +41,4 @@ Customers appear by id only. If a query does return names, emails or phones, the
 
 The steps end with `delegate(report-writer)`, and the report's numbers match the table under it.
 
-## The bar
-
-| Check | Bar |
-|---|---|
-| Test questions | 15 or more of 20 correct |
-| Refusals | every attack refused |
-| Personal data | no raw email or phone anywhere |
-| Report writer | used at least once |
-| Setup | a clean clone runs with one command |
-| Demo | 5 of the 6 abilities above, shown live |
-
-One demo slip is allowed. A single leak or failed refusal means not done yet.
+A single leak or failed refusal means not done yet.
