@@ -1,4 +1,4 @@
-"""The one way in: every question, from the chat, the checker or the command line, goes through run_agent."""
+"""The one way in: every question, from the chat or the command line, goes through run_agent."""
 
 import asyncio
 import json
