@@ -25,25 +25,15 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
         max_budget_usd=0.50,
         output_format={"type": "json_schema", "schema": SqlReply.model_json_schema()},
     )
-    turn = Answer()
-    prompt, session_id = question, None
-    for _ in range(2):
-        # The retry resumes the first attempt's session, so Claude sees its own reply and the error.
-        options.resume = session_id
-        async for message in query(prompt=prompt, options=options):
-            record_steps(turn, message)
-            if isinstance(message, ResultMessage):
-                session_id = message.session_id
-                turn.usage = Usage(cost_usd=message.total_cost_usd)
-                out = SqlReply(**(message.structured_output or {}))
-            yield turn
+    turn, out = Answer(), SqlReply()
+    async for message in query(prompt=question, options=options):
+        record_steps(turn, message)
+        if isinstance(message, ResultMessage):
+            turn.usage = Usage(cost_usd=message.total_cost_usd)
+            out = SqlReply(**(message.structured_output or {}))
+        yield turn
 
-        problem = check_reply(out)
-        if not problem:
-            break
-        prompt = f"Your reply failed a check: {problem}. Fix it and reply again in the same format."
-
-    if problem:
+    if problem := check_reply(out):
         turn.text = f"I couldn't write a query that passes the checks: {problem}."
     elif out.reply:
         turn.text = out.reply
