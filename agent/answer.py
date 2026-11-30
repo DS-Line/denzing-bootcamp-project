@@ -1,4 +1,4 @@
-"""Answer one question from the chat with SQL written from the warehouse docs, checked but not run."""
+"""Answer one question from the chat with SQL written from the warehouse docs, not run yet."""
 
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
 from agent.prompts import SYSTEM_PROMPT
-from agent.reply import SqlReply, check_reply
+from agent.reply import SqlReply
 from app.contract import Answer, Usage
 from app.steps import record_steps
 
@@ -33,10 +33,8 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
             out = SqlReply(**(message.structured_output or {}))
         yield turn
 
-    if problem := check_reply(out):
-        turn.text = f"I couldn't write a query that passes the checks: {problem}."
-    elif out.reply:
-        turn.text = out.reply
-    else:
+    if out.sql:
         turn.text = f"{out.explanation}\n\n```sql\n{out.sql}\n```"
+    else:
+        turn.text = out.reply or "No answer came back. Ask again."
     yield turn
