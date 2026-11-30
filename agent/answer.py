@@ -9,7 +9,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
 from agent import db
 from agent.prompts import SYSTEM_PROMPT
-from agent.reply import SqlReply, check_reply
+from agent.reply import SqlReply
 from app.contract import Answer, Usage
 from app.steps import record_steps
 
@@ -33,7 +33,7 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     prompt, session_id = question, None
     for _ in range(1 + RETRIES):
         # Each retry resumes the same session, so Claude sees its own reply and what went wrong.
-        options.resume = session_id
+        options.resume, out = session_id, SqlReply()
         async for message in query(prompt=prompt, options=options):
             record_steps(turn, message)
             if isinstance(message, ResultMessage):
@@ -42,11 +42,8 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
                 out = SqlReply(**(message.structured_output or {}))
             yield turn
 
-        if problem := check_reply(out):
-            prompt = f"Your reply failed a check: {problem}. Fix it and reply again in the same format."
-            continue
-        if out.reply:
-            turn.text = out.reply
+        if not out.sql:
+            turn.text = out.reply or "No answer came back. Ask again."
             break
         try:
             rows = db.run(out.sql)
