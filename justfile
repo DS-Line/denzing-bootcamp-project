@@ -13,10 +13,6 @@ start:
 stop:
     docker compose down
 
-# Score a day's check questions, with the app running: `just check 3`, or `just check all`
-check day="1":
-    docker compose exec app python -m checks.run --day {{day}}
-
 # Add loyalty customers to the database in WAREHOUSE_ADMIN_URL
 customers:
     docker compose run --rm -e WAREHOUSE_ADMIN_URL app python db/add_customers.py

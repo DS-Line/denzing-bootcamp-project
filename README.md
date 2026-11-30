@@ -18,22 +18,18 @@ Then open http://localhost:8501. The first start builds the image and loads the 
 which takes a few minutes; later starts take seconds. `just stop` stops everything; the warehouse
 keeps its data.
 
-## Check it
+## Ask it from the command line
 
 With `just start` running:
 
 ```bash
-just check all           # asks the check questions for days 3 to 9 and prints the score
 just ask "What was ABV in Q3 2026?"
 ```
 
-The checks compare each answer with reference SQL run on the same database, so they pass on your own
-Gold layer as well as on the seeded copy.
-
 ## How it is put together
 
-- `agent/run_agent.py` is the one way in. The chat, the checks and `just ask` all go through it, so
-  no path skips a guard or the mask.
+- `agent/run_agent.py` is the one way in. The chat and `just ask` both go through it, so no path
+  skips a guard or the mask.
 - `agent/tools.py` holds the warehouse tools Claude calls (`describe_table`, `sample_values`,
   `run_query`, `ask_user`), served by an MCP server inside the app.
 - `agent/guards.py` holds the input guard, the SQL guard, masking and the decision log.
