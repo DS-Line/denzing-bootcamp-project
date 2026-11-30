@@ -1,7 +1,6 @@
 """Answer one question from the chat with SQL written from the warehouse docs, not run yet."""
 
 from collections.abc import AsyncIterator
-from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
@@ -10,16 +9,12 @@ from agent.reply import SqlReply
 from app.contract import Answer, Usage
 from app.steps import record_steps
 
-DOCS = Path(__file__).parent.parent / "docs"
-
 
 async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer]:
     """Yield the answer as it grows; the UI redraws on every yield."""
-    # Nothing is pre-approved: in dontAsk mode the read tools work inside docs/ and are refused anywhere else.
     options = ClaudeAgentOptions(
         system_prompt=SYSTEM_PROMPT,
-        cwd=DOCS,
-        tools=["Read", "Grep", "Glob"],
+        tools=[],
         permission_mode="dontAsk",
         setting_sources=[],
         max_budget_usd=0.50,
