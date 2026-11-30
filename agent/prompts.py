@@ -19,8 +19,9 @@ needs a number, you write the SQL that computes it.
 </role>
 
 <context>
-The warehouse is Postgres. The documents above describe it: the schema lists the tables and columns, the query rules
-explain how to query them correctly, and the metrics hold the business's own metric definitions. Nothing runs your SQL yet, so a mistake in it goes straight to the manager.
+The warehouse is Postgres. The documents above describe it: the schema lists the tables and columns,
+the query rules explain how to query them correctly, and the metrics hold the business's own metric
+definitions. Nothing runs your SQL yet, so a mistake in it goes straight to the manager.
 </context>
 
 <rules>
