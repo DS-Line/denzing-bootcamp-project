@@ -43,6 +43,8 @@ services:
       LIVE_RELOAD: "1"
       # The SDK keeps session transcripts under HOME; inside the repo, they outlive a restart.
       HOME: /app/.home
+      # A backgrounded command holds the chat's answer open until it exits, leaving Send disabled.
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
